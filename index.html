@@ -1339,7 +1339,7 @@ function accountCard(){
   const inp=(k,ph)=>`<input data-draft="${k}" placeholder="${ph}" maxlength="40" autocomplete="off" autocapitalize="off" value="${acc.draft[k].replace(/&/g,'&amp;').replace(/"/g,'&quot;')}">`;
   return `<div class="card acc"><div style="width:100%">
     <h3>👤 ${acc.meta.name}</h3>
-    ${inp('nick','Nickname')}
+    ${inp('nick','Nickname (3-16: letters, numbers, _)')}
     <button class="btn green" data-acc="nick">Change Nickname</button>
     ${inp('code','Make your code (min. 8 characters)')}
     <button class="btn gold" data-acc="code">Save My Code</button>
