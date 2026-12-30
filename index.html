@@ -605,7 +605,7 @@ function load(){
   return s;
 }
 let S=load();
-function save(){try{localStorage.setItem(SAVE_KEY,JSON.stringify(S))}catch(e){}}
+function save(){if(window.noSave)return;try{localStorage.setItem(SAVE_KEY,JSON.stringify(S))}catch(e){}}
 
 /* =========================================================
    HELPERS
@@ -816,7 +816,7 @@ function autoTapFx(count){
 }
 petEl.addEventListener('pointerdown',e=>{e.preventDefault();doTap(1,e.clientX,e.clientY,true)});
 document.addEventListener('keydown',e=>{
-  if(e.code==='Space'&&!e.repeat&&!document.querySelector('.overlay.show')){
+  if(e.code==='Space'&&!e.repeat&&!e.target.matches('input')&&!document.querySelector('.overlay.show')){
     e.preventDefault();const r=petEl.getBoundingClientRect();
     doTap(1,r.left+r.width/2+(Math.random()*60-30),r.top+r.height*.3,true);
   }
@@ -948,6 +948,7 @@ function renderPanel(){
       </div></div>`;
   }else if(curTab==='settings'){
     p.innerHTML=`
+      ${typeof accountCard==='function'?accountCard():''}
       <div class="card">
         <div class="setrow"><span class="sn">🎵 Music</span>${tgl('musicOn')}</div>
         ${slider('musicVol','Music Volume')}
@@ -1301,6 +1302,140 @@ setInterval(()=>{
 window.addEventListener('beforeunload',save);
 
 applyWorld();updateHUD();
+</script>
+<style>
+.acc input{width:100%;box-sizing:border-box;padding:10px;margin:6px 0;border-radius:12px;border:3px solid var(--ink);font:inherit;color:#222;background:#fff;user-select:text;-webkit-user-select:text}
+.acc .btn{width:100%}
+#otherDev{position:fixed;inset:0;z-index:99999;background:rgba(10,8,30,.95);color:#fff;display:flex;flex-direction:column;gap:16px;align-items:center;justify-content:center;text-align:center;padding:24px}
+</style>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-database-compat.js"></script>
+<script>
+/* ===== KONTA W CHMURZE (FIREBASE) ===== */
+// TUTAJ WKLEJ SWÓJ CONFIG Z FIREBASE:
+const FIREBASE_CONFIG={
+  apiKey:"AIzaSyAHt_MKdf3OtdPG6gDRbgG8fVQ5Cu-Uuwc",
+  authDomain:"pet-the-pet-rebirth.firebaseapp.com",
+  databaseURL:"https://pet-the-pet-rebirth-default-rtdb.europe-west1.firebasedatabase.app",
+  projectId:"pet-the-pet-rebirth",
+  storageBucket:"pet-the-pet-rebirth.firebasestorage.app",
+  messagingSenderId:"607666296286",
+  appId:"1:607666296286:web:e7471964f260e1413eb94f"
+};
+
+const ACC_KEY='petthepet_account';
+const acc={db:null,meta:{},ready:false,status:'Connecting...',hasCode:false,codeHash:null,draft:{nick:'',code:'',load:''},last:'',busy:false};
+try{acc.meta=JSON.parse(localStorage.getItem(ACC_KEY))||{}}catch(e){}
+const saveMeta=()=>{try{localStorage.setItem(ACC_KEY,JSON.stringify(acc.meta))}catch(e){}};
+const rnd=()=>Array.from(crypto.getRandomValues(new Uint8Array(16)),b=>b.toString(16).padStart(2,'0')).join('');
+const DEVICE=rnd();
+const sha=async t=>Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(t))),b=>b.toString(16).padStart(2,'0')).join('');
+const R=path=>acc.db.ref(path);
+const val=async path=>(await R(path).get()).val();
+
+function accountCard(){
+  if(!acc.ready)return `<div class="card"><b>👤 Account:</b> ${acc.status}</div>`;
+  const inp=(k,ph)=>`<input data-draft="${k}" placeholder="${ph}" maxlength="40" autocomplete="off" autocapitalize="off" value="${acc.draft[k].replace(/&/g,'&amp;').replace(/"/g,'&quot;')}">`;
+  return `<div class="card acc"><div style="width:100%">
+    <h3>👤 ${acc.meta.name}</h3>
+    ${inp('nick','Nickname')}
+    <button class="btn green" data-acc="nick">Change Nickname</button>
+    ${inp('code','Make your code (min. 8 characters)')}
+    <button class="btn gold" data-acc="code">Save My Code</button>
+    ${inp('load','Type your code')}
+    <button class="btn pink" data-acc="load">Load Account</button>
+  </div></div>`;
+}
+const redraw=()=>{if(curTab==='settings')renderPanel()};
+
+// zastępuje lokalny zapis tym z chmury i odświeża grę
+function useCloud(key,c){
+  window.noSave=true;
+  localStorage.setItem(SAVE_KEY,c.data);
+  acc.meta={key,rev:c.rev,name:c.name};saveMeta();
+  location.reload();
+}
+async function newAccount(){
+  const n=(await R('counter').transaction(x=>(x||0)+1)).snapshot.val();
+  const key=rnd(),rev=rnd(),name='Player#'+n;
+  await R('saves/'+key).set({data:JSON.stringify(S),rev,name,session:DEVICE});
+  acc.meta={key,rev,name};saveMeta();
+}
+function push(){
+  if(!acc.ready||window.noSave)return;
+  const data=JSON.stringify(S);if(data===acc.last)return;
+  acc.last=data;const rev=rnd(),key=acc.meta.key;
+  R('saves/'+key).update({data,rev}).then(()=>{if(acc.meta.key===key){acc.meta.rev=rev;saveMeta()}}).catch(()=>{acc.last=''});
+}
+function otherDevice(){
+  if(document.getElementById('otherDev'))return;
+  window.noSave=true;
+  const d=document.createElement('div');d.id='otherDev';
+  d.innerHTML='<h2>📱 You are playing on another device</h2><button class="btn green">Play Here</button>';
+  d.querySelector('button').onclick=()=>location.reload();
+  document.body.appendChild(d);
+}
+async function startCloud(){
+  if(typeof firebase==='undefined'){acc.status='Offline';return redraw()}
+  if(FIREBASE_CONFIG.apiKey==='WKLEJ'){acc.status='Firebase not set up yet';return redraw()}
+  try{
+    firebase.initializeApp(FIREBASE_CONFIG);
+    await firebase.auth().signInAnonymously();
+    acc.db=firebase.database();
+    let c=acc.meta.key?await val('saves/'+acc.meta.key):null;
+    if(!c)await newAccount();
+    else{
+      if(c.rev!==acc.meta.rev)return useCloud(acc.meta.key,c);
+      acc.meta.name=c.name;acc.codeHash=c.codeHash||null;acc.hasCode=!!c.codeHash;saveMeta();
+    }
+    await R('saves/'+acc.meta.key+'/session').set(DEVICE);
+    R('saves/'+acc.meta.key+'/session').on('value',s=>{if(s.val()!==DEVICE)otherDevice()});
+    acc.ready=true;push();
+    setInterval(push,5000);
+    document.addEventListener('visibilitychange',()=>{if(document.hidden)push()});
+  }catch(e){console.error(e);acc.status='Connection error: '+(e.code||e.message)}
+  redraw();
+}
+
+const actions={
+  async nick(){
+    const name=acc.draft.nick.trim();
+    if(!/^[A-Za-z0-9_]{3,16}$/.test(name))return toast('❌ 3-16 letters, numbers or _');
+    const low=name.toLowerCase(),old=acc.meta.name.toLowerCase();
+    if(low!==old){
+      try{await R('names/'+low).set(true)}catch(e){return toast('❌ Nickname already taken!')}
+      if(!old.includes('#'))await R('names/'+old).remove();
+    }
+    await R('saves/'+acc.meta.key).update({name});
+    acc.meta.name=name;saveMeta();acc.draft.nick='';toast('✅ Nickname changed!');
+  },
+  async code(){
+    const code=acc.draft.code.trim();
+    if(code.length<8)return toast('❌ Code needs at least 8 characters');
+    const h=await sha(code),owner=await val('codes/'+h);
+    if(owner&&owner!==acc.meta.key)return toast('❌ Pick a different code');
+    if(!owner)await R('codes/'+h).set(acc.meta.key);
+    if(acc.codeHash&&acc.codeHash!==h)await R('codes/'+acc.codeHash).remove();
+    await R('saves/'+acc.meta.key).update({codeHash:h});
+    acc.codeHash=h;acc.hasCode=true;acc.draft.code='';toast('✅ Code saved! Remember it!');
+  },
+  async load(){
+    const code=acc.draft.load.trim();if(!code)return;
+    const key=await val('codes/'+await sha(code));
+    const c=key&&await val('saves/'+key);
+    if(!c)return toast('❌ Wrong code');
+    useCloud(key,c);
+  }
+};
+document.addEventListener('input',e=>{const k=e.target.dataset&&e.target.dataset.draft;if(k)acc.draft[k]=e.target.value});
+document.addEventListener('click',async e=>{
+  const b=e.target.closest('[data-acc]');if(!b||acc.busy||window.noSave)return;
+  acc.busy=true;
+  try{await actions[b.dataset.acc]()}catch(err){console.error(err);toast('❌ Something went wrong')}
+  acc.busy=false;redraw();
+});
+startCloud();
 </script>
 </body>
 </html>
