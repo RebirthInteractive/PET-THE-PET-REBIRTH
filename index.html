@@ -630,7 +630,7 @@ function fmt(n){
 const mmss=s=>{s=Math.ceil(s);return Math.floor(s/60)+':'+String(s%60).padStart(2,'0')};
 function toast(t){const d=document.createElement('div');d.className='toast';d.textContent=t;$('#toasts').appendChild(d);setTimeout(()=>d.remove(),2300)}
 function pay(cur,cost){
-  if(S[cur]>=cost){S[cur]-=cost;return true}
+  if(S[cur]-(cur==='dia'?window.tradeDia||0:0)>=cost){S[cur]-=cost;return true}
   toast(({cash:'💵 Not Enough Cash!',dia:'💎 Not Enough Diamonds!'})[cur]);sfxNo();return false;
 }
 const ico=p=>`<span class="ico">${p.emoji}</span>`;
@@ -843,7 +843,7 @@ function weightsFor(e){
   const hi=e.pets.reduce((a,p)=>p.w>a.w?p:a,e.pets[0]);   // most common pet is not boosted by luck
   return e.pets.map(p=>{
     let w=p.w;
-    if(!e.noLuck&&p!==hi)w*=luckMult();   // Lucky doesn't work on eggs with noLuck
+    if(!e.noLuck&&!e.ex&&p!==hi)w*=luckMult();   // Lucky + Index Luck don't work on noLuck and Exclusive eggs
     if(S.gSecret&&!e.noLuck&&p.rar==='Secret')w*=SECRET_BONUS;
     return w;
   });
@@ -1109,7 +1109,7 @@ function openEgg(id,qty,free,auto){
   if(!auto)autoH.on=false;
   clearTimeout(autoH.timer);autoH.timer=null;
   autoH.ok=!free&&!e.ex;autoH.id=id;autoH.qty=qty;autoH.ready=false;
-  const k=S.bHatch>0?HATCH_FAST:1;          // Fast Hatch = 40% faster
+  const k=S.bHatch>0&&!e.ex?HATCH_FAST:1;          // Fast Hatch = 40% faster (not on Exclusive eggs)
   const pets=[],isNew=[];let equipped=null;
   for(let n=0;n<qty;n++){
     const pet=roll(e);pets.push(pet);
@@ -1449,14 +1449,28 @@ startCloud();
 </script>
 <style>
 .dbtn.teal{--c:#14b8a6}
-#panel .tcols{display:flex;gap:8px}
-#panel .tside{flex:1;display:block;min-width:0;min-height:90px;text-align:center}
-#panel .tside.ok{box-shadow:0 0 0 4px #3cf06e}
 #panel .tbox{text-align:center}
-#panel .tbox input{width:100%;box-sizing:border-box;padding:12px;border-radius:12px;border:3px solid var(--ink);font:inherit;color:#222;background:#fff;user-select:text;-webkit-user-select:text}
 #panel .tbox .btn{margin:6px 4px}
-#panel .tp{font:inherit;color:#fff;background:rgba(0,0,0,.3);border:2px solid var(--ink);border-radius:12px;padding:6px 10px;margin:3px;cursor:pointer}
-#panel .tp b{font-size:24px}
+#panel .thero{font-size:58px;line-height:1.2;animation:tbob 1.4s ease-in-out infinite}
+@keyframes tbob{50%{transform:translateY(-8px) rotate(6deg)}}
+@keyframes tpulse{50%{transform:scale(1.18)}}
+#panel .tsearch{display:flex;gap:8px;align-items:center}
+#panel .tsearch input{flex:1;min-width:0;padding:12px;border-radius:14px;border:3px solid var(--ink);font:inherit;font-weight:800;color:#222;background:#fff;user-select:text;-webkit-user-select:text}
+#panel .tplayer{display:flex;align-items:center;gap:10px;margin:10px 0;text-align:left}
+#panel .tplayer b{flex:1}
+#panel .tav{width:38px;height:38px;flex:none;border-radius:50%;display:grid;place-items:center;font-weight:900;font-size:18px;background:linear-gradient(180deg,#2ee6c0,#0e9f8a);border:3px solid var(--ink)}
+#panel .tcols{display:flex;gap:8px;align-items:stretch}
+#panel .tside{flex:1;min-width:0;border:4px solid var(--ink);border-radius:18px;background:linear-gradient(180deg,#27317a,#1a2158);padding:8px;transition:box-shadow .2s}
+#panel .tside.ok{background:linear-gradient(180deg,#1f8a55,#135236);box-shadow:0 0 18px #3cf06e}
+#panel .thead{display:flex;flex-direction:column;align-items:center;gap:3px;font-weight:900;overflow-wrap:anywhere}
+#panel .tbadge{font-size:11px;padding:1px 10px;border-radius:8px;border:2px solid var(--ink);background:#5a628f}
+#panel .ok .tbadge{background:#22c55e}
+#panel .tgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(78px,1fr));gap:12px 8px;margin-top:10px}
+#panel .tslot{min-height:96px;border:3px dashed rgba(255,255,255,.25);border-radius:14px;display:grid;place-items:center;font-size:26px;opacity:.5}
+#panel .tswap{align-self:center;font-size:26px;animation:tpulse 1.2s infinite}
+#panel .tbag{margin-top:12px;border:4px solid var(--ink);border-radius:18px;background:rgba(0,0,0,.28);padding:10px;max-height:34vh;overflow:auto}
+#panel .tcount{font-size:64px;font-weight:900;color:#ffe14d;-webkit-text-stroke:5px var(--ink);paint-order:stroke fill;animation:tpulse 1s infinite}
+#panel .tactions{position:sticky;bottom:-4px;padding-top:6px}
 </style>
 <script>
 /* ===== TRADE ===== */
@@ -1473,8 +1487,20 @@ const spare=id=>(S.pets[id]||0)-(id==='cat'?1:0);   // ostatniego kota nie możn
 const me=()=>T.a===pid?'a':'b', them=()=>T.a===pid?'b':'a';
 
 function searchView(){
-  show(`<p>Type the player's nickname</p><input id="tradeName" placeholder="Player#2" maxlength="20" autocomplete="off">
-  ${btn('send','Send Trade','green')}`,true);
+  show(`<div class="thero">🤝</div><p>Trade your pets with other players!</p>
+  <div class="tsearch"><input id="tradeName" placeholder="🔍 Player nickname..." maxlength="20" autocomplete="off">${btn('send','Send','green')}</div>
+  <div id="tonline"></div>`,true);
+  listOnline();
+}
+// lista graczy, którzy są teraz w grze
+async function listOnline(){
+  try{
+    const all=(await acc.db.ref('players').get()).val()||{};
+    const on=Object.entries(all).filter(([id,v])=>id!==pid&&now()-v.seen<45000).slice(0,20);
+    const el=$('#tonline');if(!el)return;
+    el.innerHTML='<h3>🟢 Online Now</h3>'+(on.map(([id,v])=>`<div class="card tplayer"><div class="tav">${esc(v.name[0])}</div><b>${esc(v.name)}</b><button class="btn green" data-t="pick" data-name="${esc(v.name)}">Trade</button></div>`).join('')||'<p>Nobody else is online right now 😴</p>');
+    window.tradeHTML=$('#panel').innerHTML;
+  }catch(e){console.error(e)}
 }
 async function send(){
   const q=$('#tradeName').value.trim().toLowerCase();if(!q)return;
@@ -1498,10 +1524,12 @@ function end(msg){
   const oldId=tid;
   if(T&&T.b)R('inbox/'+T.b).get().then(s=>{if(s.val()&&s.val().id===oldId)s.ref.remove()});
   clearInterval(timer);timer=null;ref=null;tid=null;
-  delete S.activeTrade;save();push();hide();if(msg)toast(msg);
+  window.tradeDia=0;delete S.activeTrade;save();push();hide();if(msg)toast(msg);
 }
-// wymiana petów - tylko raz na trade
+const gems=(t,k)=>Number.isInteger(t['d'+k])&&t['d'+k]>0?t['d'+k]:0;
+// wymiana petów i diamentów - tylko raz na trade
 function apply(t,side){
+  S.dia=Math.max(0,S.dia-gems(t,side))+gems(t,side==='a'?'b':'a');
   for(const [id,n] of clean(t['o'+side])){S.pets[id]=Math.max(0,(S.pets[id]||0)-n);if(!S.pets[id])delete S.pets[id]}
   for(const [id,n] of clean(t['o'+(side==='a'?'b':'a')]))S.pets[id]=(S.pets[id]||0)+n;
   if(!S.pets[S.eq])S.eq='cat';
@@ -1509,26 +1537,39 @@ function apply(t,side){
   updateHUD();if(curTab)renderPanel();
 }
 function update(){
+  window.tradeDia=T.status==='open'?gems(T,me()):0;
   if(T.status==='cancel')return end('❌ Trade cancelled');
   if(T.status==='done'){if(window.noSave)return;apply(T,me());sfxReveal();return end('🎉 Trade complete!')}
-  if(T.status==='pending')return show(`<h2>⏳ Waiting for ${esc(T.bn)}...</h2>${btn('cancel','Cancel','pink')}`);
+  if(T.status==='pending')return show(`<div class="thero">📨</div><h2>Waiting for ${esc(T.bn)}...</h2>${btn('cancel','Cancel','pink')}`);
   const both=T.ra&&T.rb;
-  if(both&&!timer){count=5;timer=setInterval(()=>{if(--count<=0){count=0;clearInterval(timer)}draw()},1000)}
+  if(both&&!timer){count=5;timer=setInterval(()=>{if(--count<=0){count=0;clearInterval(timer);return draw()}sfxTap();const el=$('#panel .tcount');if(el)el.textContent=count;else draw()},1000)}
   if(!both){clearInterval(timer);timer=null}
   draw();
 }
+// karta jak w My Pets (data-pet = tooltip po najechaniu)
+const card=(id,n,act)=>{const x=PET[id];return `<div class="petcard" ${act?`data-t="${act}" data-id="${id}"`:''} data-pet="${id}" style="--rc:${RAR[x.rar]}"><div class="px">x${n}</div><div class="pe">${ico(x)}</div><div class="pn">${x.name}</div><div class="pp">+${fmtP(petPower(x))}</div>${x.mult?`<div class="pm">x${x.mult} Best Pet</div>`:''}</div>`};
 function draw(){
   if(!T||T.status!=='open')return;
+  hideTip();
   const m=me(),o=them(),both=T.ra&&T.rb,mine=T['o'+m]||{};
-  const chip=(id,n,a)=>`<button class="tp" ${a?`data-t="${a}" data-id="${id}"`:''} style="background:${PET[id].rar==='Secret'?'var(--rainbow)':''}"><b>${PET[id].emoji}</b><br>${PET[id].name} x${n}</button>`;
-  const side=(k,title,a)=>`<div class="card tside ${T['r'+k]?'ok':''}"><b>${esc(title)} ${T['c'+k]?'🔒':T['r'+k]?'✅':''}</b><br>${clean(T['o'+k]).map(([id,n])=>chip(id,n,a)).join('')||'—'}</div>`;
-  const bag=Object.keys(S.pets).filter(id=>PET[id]&&spare(id)-(mine[id]||0)>0).map(id=>chip(id,spare(id)-(mine[id]||0),'add')).join('');
-  show(`<div class="tcols">${side(m,'You','del')}${side(o,T[o+'n'])}</div>
-  <p>Your pets (tap to add)</p><div>${bag||'No pets to trade'}</div>
-  ${!both?btn('ready',T['r'+m]?'Unready':'Ready','green'):count>0?`<h2>⏱️ ${count}</h2>`:btn('confirm',T['c'+m]?'Waiting...':'Confirm','gold',T['c'+m])}
-  ${btn('cancel','Cancel','pink')}`);
+  const side=(k,title,act)=>{
+    const list=clean(T['o'+k]);
+    return `<div class="tside ${T['r'+k]?'ok':''}"><div class="thead"><div class="tav">${esc(title[0])}</div>${esc(title)}<span class="tbadge">${T['c'+k]?'🔒 CONFIRMED':T['r'+k]?'✅ READY':'⏳ CHOOSING'}</span></div>
+    <div class="tbadge" style="margin-top:6px;font-size:16px">💎 ${gems(T,k)}</div>
+    <div class="tgrid">${list.map(([id,n])=>card(id,n,act)).join('')}${'<div class="tslot">➕</div>'.repeat(Math.max(0,4-list.length))}</div></div>`};
+  const bag=Object.keys(S.pets).filter(id=>PET[id]&&spare(id)-(mine[id]||0)>0).sort((a,b)=>petPower(PET[b])-petPower(PET[a])).map(id=>card(id,spare(id)-(mine[id]||0),'add')).join('');
+  const old=$('#panel .tbag'),top=old?old.scrollTop:0;
+  const gi=$('#tgem'),typing=gi&&document.activeElement===gi?gi.value:null;
+  show(`<div class="tcols">${side(m,'You','del')}<div class="tswap">🔁</div>${side(o,T[o+'n'])}</div>
+  <div class="tbag"><b>🐾 Your Pets · Tap To Add</b><div class="tgrid">${bag}</div>${bag?'':'<p>No pets to trade</p>'}</div>
+  <div class="tbag"><b>💎 Your Diamonds: ${S.dia} · Offering: ${gems(T,m)}</b><input id="tgem" inputmode="numeric" maxlength="9" autocomplete="off" placeholder="How many 💎?" value="${gems(T,m)||''}" style="width:100%;box-sizing:border-box;margin-top:8px;padding:10px;border-radius:12px;border:3px solid var(--ink);font:inherit;font-weight:800;color:#222;background:#fff;user-select:text;-webkit-user-select:text"></div>
+  <div class="tactions">${both&&count>0?`<div class="tcount">${count}</div>`:''}
+  ${!both?btn('ready',T['r'+m]?'✖ Unready':'✅ Ready','green'):count>0?'':btn('confirm',T['c'+m]?'⏳ Waiting...':'🔒 Confirm','gold',T['c'+m])}
+  ${btn('cancel','Cancel','pink')}</div>`);
+  const bagEl=$('#panel .tbag');if(bagEl)bagEl.scrollTop=top;
+  if(typing!==null&&$('#tgem')){$('#tgem').value=typing;$('#tgem').focus()}
 }
-const change=fn=>R('trades/'+tid).transaction(t=>{if(t===null)return null;if(t.status!=='open'&&t.status!=='pending')return;fn(t);return t});
+const change=fn=>R('trades/'+tid).transaction(t=>{if(t===null)return null;if(t.status!=='open'&&t.status!=='pending')return;fn(t);return t},undefined,false).catch(e=>{console.error(e);toast('❌ Trade error, try again')});
 const offer=(id,d)=>{const m=me(),rev=T.rev;change(t=>{
   const o=t['o'+m]=t['o'+m]||{};const n=(o[id]||0)+d;
   if(d>0&&n>spare(id))return;
@@ -1539,6 +1580,7 @@ $('#panel').addEventListener('click',async e=>{
   const b=e.target.closest('[data-t]');if(!b)return;const a=b.dataset.t;
   try{
     if(a==='send')return await send();
+    if(a==='pick'){$('#tradeName').value=b.dataset.name;return await send()}
     if(a==='decline'){await R('trades/'+invite.id).update({status:'cancel'});await R('inbox/'+pid).remove();return hide()}
     if(a==='accept'){
       const id=invite.id,t=await val('trades/'+id);await R('inbox/'+pid).remove();
@@ -1553,6 +1595,13 @@ $('#panel').addEventListener('click',async e=>{
     if(a==='ready')change(t=>{t['r'+m]=!t['r'+m];t.ca=t.cb=false});
     if(a==='confirm'&&count===0)change(t=>{if(t.rev!==rev||!t.ra||!t.rb)return;t['c'+m]=true;if(t.ca&&t.cb)t.status='done'});
   }catch(err){console.error(err);toast('❌ Trade error')}
+});
+// liczba diamentów: zatwierdza się Enterem albo po kliknięciu poza pole
+$('#panel').addEventListener('change',e=>{
+  if(e.target.id!=='tgem'||!tid||!T)return;
+  const k='d'+me(),n=Math.min(S.dia,parseInt(e.target.value.replace(/\D/g,''),10)||0);
+  e.target.value=n||'';
+  change(t=>{if((t[k]||0)===n)return;t[k]=n;t.ra=t.rb=t.ca=t.cb=false;t.rev++});
 });
 $('#tradeBtn').onclick=()=>{
   if(!pid)return toast('⏳ Account is not connected');
@@ -1571,7 +1620,7 @@ async function init(){
     beat();setInterval(beat,15000);
     // niedokończony trade po zamknięciu gry
     if(S.activeTrade){
-      const old=S.activeTrade,res=await R('trades/'+old).transaction(t=>{if(t===null)return null;if(t.status!=='done')t.status='cancel';return t});
+      const old=S.activeTrade,res=await R('trades/'+old).transaction(t=>{if(t===null)return null;if(t.status!=='done')t.status='cancel';return t},undefined,false);
       const t=res.snapshot.val();
       if(t&&t.status==='done'){apply(t,t.a===pid?'a':'b');toast('🎉 Trade complete!')}
       delete S.activeTrade;save();push();
@@ -1582,7 +1631,7 @@ async function init(){
       const t=await val('trades/'+v.id);
       if(!t||t.status!=='pending')return R('inbox/'+pid).remove();
       invite=v;sfxBuy();
-      show(`<h2>📩 ${esc(v.from)} wants to trade!</h2>${btn('accept','Accept','green')}${btn('decline','Decline','pink')}`,true);
+      show(`<div class="thero">📩</div><h2>${esc(v.from)} wants to trade!</h2>${btn('accept','Accept','green')}${btn('decline','Decline','pink')}`,true);
     });
   }catch(e){console.error(e);toast('❌ Trade unavailable - check Firebase rules')}
 }
